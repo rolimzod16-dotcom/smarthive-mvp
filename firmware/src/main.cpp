@@ -283,7 +283,7 @@ String buildPayload() {
   payload += "\"scaleCalibrated\":" + String(scaleCalibrated ? "true" : "false") + ",";
   payload += "\"scaleRaw\":" + (scaleOk ? String(scaleRaw) : String("null")) + ",";
   payload += "\"weightKg\":" + (isnan(weightKg) ? String("null") : String(weightKg, 3)) + ",";
-  payload += "\"firmware\":\"0.4.2-factory\"";
+  payload += "\"firmware\":\"0.4.3-factory\"";
   payload += "}";
   return payload;
 }
@@ -293,17 +293,23 @@ void sendTelemetry() {
   const String payload = buildPayload();
   Serial.println(payload);
   if (WiFi.status() != WL_CONNECTED || strlen(apiUrl) == 0) return;
-  WiFiClientSecure client;
-  client.setInsecure();
-  HTTPClient http;
-  http.setConnectTimeout(8000);
-  http.setTimeout(10000);
-  if (!http.begin(client, apiUrl)) return;
-  http.addHeader("Content-Type", "application/json");
-  if (strlen(apiKey)) http.addHeader("x-api-key", apiKey);
-  const int code = http.POST(payload);
-  Serial.printf("Telemetry HTTP status: %d\n", code);
-  http.end();
+  // Reports go out only every 5 minutes, so retry a failed connection a few times
+  // instead of losing the whole report (the first TLS connect right after Wi-Fi comes up often fails).
+  for (int attempt = 1; attempt <= 3; attempt++) {
+    WiFiClientSecure client;
+    client.setInsecure();
+    HTTPClient http;
+    http.setConnectTimeout(8000);
+    http.setTimeout(10000);
+    if (!http.begin(client, apiUrl)) return;
+    http.addHeader("Content-Type", "application/json");
+    if (strlen(apiKey)) http.addHeader("x-api-key", apiKey);
+    const int code = http.POST(payload);
+    http.end();
+    Serial.printf("Telemetry HTTP status: %d (attempt %d)\n", code, attempt);
+    if (code > 0) return;  // the server answered; a 4xx will not fix itself by retrying
+    delay(3000);
+  }
 }
 
 void connectWifi() {
@@ -365,7 +371,7 @@ void connectWifi() {
 void setup() {
   Serial.begin(115200);
   delay(500);
-  Serial.println("SmartHive firmware 0.4.2-factory booting");
+  Serial.println("SmartHive firmware 0.4.3-factory booting");
   Wire.begin(PIN_SDA, PIN_SCL);
   shtOk = sht31.begin(0x44);
   Serial.printf("SHT3x: %s\n", shtOk ? "OK" : "not found");
