@@ -38,7 +38,7 @@ static constexpr int PIN_DS18B20 = 4;
 static constexpr int PIN_SCALE_DOUT = 13;
 static constexpr int PIN_SCALE_SCK = 14;
 
-static constexpr uint32_t SEND_INTERVAL_MS = 30000;
+static constexpr uint32_t SEND_INTERVAL_MS = 300000;  // 5 минут
 static constexpr uint32_t WIFI_RETRY_MS = 10000;
 static constexpr i2s_port_t MIC_I2S_PORT = I2S_NUM_0;
 
@@ -283,7 +283,7 @@ String buildPayload() {
   payload += "\"scaleCalibrated\":" + String(scaleCalibrated ? "true" : "false") + ",";
   payload += "\"scaleRaw\":" + (scaleOk ? String(scaleRaw) : String("null")) + ",";
   payload += "\"weightKg\":" + (isnan(weightKg) ? String("null") : String(weightKg, 3)) + ",";
-  payload += "\"firmware\":\"0.4.0-factory\"";
+  payload += "\"firmware\":\"0.4.1-factory\"";
   payload += "}";
   return payload;
 }
@@ -344,7 +344,7 @@ void connectWifi() {
 void setup() {
   Serial.begin(115200);
   delay(500);
-  Serial.println("SmartHive firmware 0.4.0-factory booting");
+  Serial.println("SmartHive firmware 0.4.1-factory booting");
   Wire.begin(PIN_SDA, PIN_SCL);
   shtOk = sht31.begin(0x44);
   Serial.printf("SHT3x: %s\n", shtOk ? "OK" : "not found");
