@@ -65,6 +65,9 @@ long scaleTareOffset = 0;
 String serialCommand;
 unsigned long lastSend = 0;
 unsigned long lastWifiRetry = 0;
+bool pendingSend = false;
+unsigned long lastPendingTry = 0;
+bool wifiWasConnected = false;
 char apiUrl[160] = "https://smarthive-mvp.vercel.app/api/telemetry";
 char apiKey[80] = "";
 char deviceId[40] = "smarthive-01";
@@ -283,16 +286,19 @@ String buildPayload() {
   payload += "\"scaleCalibrated\":" + String(scaleCalibrated ? "true" : "false") + ",";
   payload += "\"scaleRaw\":" + (scaleOk ? String(scaleRaw) : String("null")) + ",";
   payload += "\"weightKg\":" + (isnan(weightKg) ? String("null") : String(weightKg, 3)) + ",";
-  payload += "\"firmware\":\"0.4.3-factory\"";
+  payload += "\"firmware\":\"0.4.4-factory\"";
   payload += "}";
   return payload;
 }
 
-void sendTelemetry() {
+// Returns true when the server answered. A report that could not be delivered is
+// re-sent as soon as Wi-Fi comes back (see pendingSend in loop()).
+bool sendTelemetry() {
   loraOk = testLoRa();
   const String payload = buildPayload();
   Serial.println(payload);
-  if (WiFi.status() != WL_CONNECTED || strlen(apiUrl) == 0) return;
+  if (strlen(apiUrl) == 0) return true;
+  if (WiFi.status() != WL_CONNECTED) return false;
   // Reports go out only every 5 minutes, so retry a failed connection a few times
   // instead of losing the whole report (the first TLS connect right after Wi-Fi comes up often fails).
   for (int attempt = 1; attempt <= 3; attempt++) {
@@ -301,15 +307,16 @@ void sendTelemetry() {
     HTTPClient http;
     http.setConnectTimeout(8000);
     http.setTimeout(10000);
-    if (!http.begin(client, apiUrl)) return;
+    if (!http.begin(client, apiUrl)) return true;
     http.addHeader("Content-Type", "application/json");
     if (strlen(apiKey)) http.addHeader("x-api-key", apiKey);
     const int code = http.POST(payload);
     http.end();
     Serial.printf("Telemetry HTTP status: %d (attempt %d)\n", code, attempt);
-    if (code > 0) return;  // the server answered; a 4xx will not fix itself by retrying
+    if (code > 0) return true;  // the server answered; a 4xx will not fix itself by retrying
     delay(3000);
   }
+  return false;
 }
 
 void connectWifi() {
@@ -371,7 +378,7 @@ void connectWifi() {
 void setup() {
   Serial.begin(115200);
   delay(500);
-  Serial.println("SmartHive firmware 0.4.3-factory booting");
+  Serial.println("SmartHive firmware 0.4.4-factory booting");
   Wire.begin(PIN_SDA, PIN_SCL);
   shtOk = sht31.begin(0x44);
   Serial.printf("SHT3x: %s\n", shtOk ? "OK" : "not found");
@@ -404,21 +411,34 @@ void setup() {
   irARaw = irAStable = digitalRead(PIN_IR_A);
   irBRaw = irBStable = digitalRead(PIN_IR_B);
   connectWifi();
-  sendTelemetry();
+  pendingSend = !sendTelemetry();
   lastSend = millis();
+  wifiWasConnected = WiFi.status() == WL_CONNECTED;
 }
 
 void loop() {
   while (gpsSerial.available()) gps.encode(gpsSerial.read());
   pollSerialCommands();
   pollIrBeams();
-  if (WiFi.status() != WL_CONNECTED && millis() - lastWifiRetry >= WIFI_RETRY_MS) {
-    lastWifiRetry = millis();
-    WiFi.reconnect();
+
+  const bool wifiNow = WiFi.status() == WL_CONNECTED;
+  if (wifiNow != wifiWasConnected) {
+    wifiWasConnected = wifiNow;
+    Serial.printf("Wi-Fi: %s\n", wifiNow ? "connected" : "lost");
   }
+  if (!wifiNow && millis() - lastWifiRetry >= WIFI_RETRY_MS) {
+    lastWifiRetry = millis();
+    WiFi.disconnect();
+    WiFi.begin();  // saved network
+  }
+
   if (millis() - lastSend >= SEND_INTERVAL_MS) {
     lastSend = millis();
-    sendTelemetry();
+    pendingSend = !sendTelemetry();
+  } else if (pendingSend && wifiNow && millis() - lastPendingTry >= 30000) {
+    lastPendingTry = millis();
+    Serial.println("Wi-Fi is back: sending the missed report");
+    pendingSend = !sendTelemetry();
   }
   delay(2);
 }
