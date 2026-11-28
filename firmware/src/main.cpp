@@ -283,7 +283,7 @@ String buildPayload() {
   payload += "\"scaleCalibrated\":" + String(scaleCalibrated ? "true" : "false") + ",";
   payload += "\"scaleRaw\":" + (scaleOk ? String(scaleRaw) : String("null")) + ",";
   payload += "\"weightKg\":" + (isnan(weightKg) ? String("null") : String(weightKg, 3)) + ",";
-  payload += "\"firmware\":\"0.4.1-factory\"";
+  payload += "\"firmware\":\"0.4.2-factory\"";
   payload += "}";
   return payload;
 }
@@ -329,7 +329,28 @@ void connectWifi() {
   wm.addParameter(&pKey);
   wm.addParameter(&pDevice);
   wm.setConfigPortalTimeout(240);
-  if (wm.autoConnect("SmartHive-Setup")) {
+  wm.setConnectTimeout(20);
+  wm.setConnectRetries(3);
+
+  // Setup portal only when no Wi-Fi is saved, or when BOOT is pressed during the first 3 s
+  // after power-on (holding BOOT *while* pressing EN would enter the flashing mode instead).
+  // Otherwise a short Wi-Fi hiccup at boot would leave the hive offline for 4 minutes.
+  pinMode(0, INPUT_PULLUP);
+  bool forcePortal = false;
+  if (wm.getWiFiIsSaved()) {
+    Serial.println("Press BOOT within 3 s to open the SmartHive-Setup Wi-Fi portal");
+    const unsigned long waitStart = millis();
+    while (millis() - waitStart < 3000) {
+      if (digitalRead(0) == LOW) { forcePortal = true; break; }
+      delay(20);
+    }
+    if (!forcePortal) wm.setEnableConfigPortal(false);
+  }
+  if (forcePortal) Serial.println("BOOT pressed: opening setup portal");
+
+  const bool connected = forcePortal ? wm.startConfigPortal("SmartHive-Setup")
+                                     : wm.autoConnect("SmartHive-Setup");
+  if (connected) {
     strlcpy(apiUrl, pUrl.getValue(), sizeof(apiUrl));
     strlcpy(apiKey, pKey.getValue(), sizeof(apiKey));
     strlcpy(deviceId, pDevice.getValue(), sizeof(deviceId));
@@ -344,7 +365,7 @@ void connectWifi() {
 void setup() {
   Serial.begin(115200);
   delay(500);
-  Serial.println("SmartHive firmware 0.4.1-factory booting");
+  Serial.println("SmartHive firmware 0.4.2-factory booting");
   Wire.begin(PIN_SDA, PIN_SCL);
   shtOk = sht31.begin(0x44);
   Serial.printf("SHT3x: %s\n", shtOk ? "OK" : "not found");

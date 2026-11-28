@@ -31,6 +31,7 @@ and calibration factor are stored in ESP32 NVS. `SCALE?` prints the current scal
 3. Flash `smarthive-full-0.4.0-factory.bin` at offset `0x0`.
 4. Keep chip `ESP32`, baud `115200`, Bootloader Auto on, then press Flash.
 5. On first boot connect to Wi-Fi `SmartHive-Setup` and enter home Wi-Fi, API URL, API key, and device ID.
+6. To change these settings later, press EN and then press BOOT within 3 seconds: the `SmartHive-Setup` portal opens again. Without BOOT the board keeps retrying the saved Wi-Fi instead of opening the portal.
 
 ## Vercel
 
