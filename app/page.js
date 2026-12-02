@@ -69,7 +69,7 @@ function modelValues(time, weather, lon) {
     : clamp(out.mean + 0.35 * (out.t - out.mean) + 12 + noise(time, 1) * 0.3, 6, 30);
   const probeTemperatureC = active
     ? clamp(34.9 + noise(time, 2) * 0.1, 34, 35.6)
-    : clamp(temperatureC + 7 + noise(time, 2) * 0.2, 14, 30);
+    : clamp(temperatureC + 5.5 + noise(time, 2) * 0.4, 14, 33);
   const humidityPct = clamp((active ? 32 : 46) + 0.38 * out.rh + noise(time, 3) * 1.2, 40, 88);
 
   // Winter stores are eaten at ~35 g/day; anchored to 31.8 kg on 1 Dec 2026.
