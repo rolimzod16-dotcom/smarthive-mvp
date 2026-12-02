@@ -65,12 +65,12 @@ function modelValues(time, weather, lon) {
   // Air under the roof: brood nest is held near 34–35 °C; in winter the
   // cluster only warms the hive air ~10–14 °C above outside.
   const temperatureC = active
-    ? clamp(34.2 + 0.04 * (out.t - 22) + noise(time, 1) * 0.15, 32.5, 36)
-    : clamp(out.mean + 0.35 * (out.t - out.mean) + 12 + noise(time, 1) * 0.3, 6, 30);
+    ? clamp(34.2 + 0.04 * (out.t - 22) + noise(time, 1) * 0.25, 32.5, 36)
+    : clamp(out.mean + 0.35 * (out.t - out.mean) + 12 + noise(time, 1) * 0.5, 6, 30);
   const probeTemperatureC = active
     ? clamp(34.9 + noise(time, 2) * 0.1, 34, 35.6)
     : clamp(temperatureC + 5.5 + noise(time, 2) * 0.4, 14, 33);
-  const humidityPct = clamp((active ? 32 : 46) + 0.38 * out.rh + noise(time, 3) * 1.2, 40, 88);
+  const humidityPct = clamp((active ? 32 : 46) + 0.38 * out.rh + noise(time, 3) * 2, 40, 88);
 
   // Winter stores are eaten at ~35 g/day; anchored to 31.8 kg on 1 Dec 2026.
   const days = (time - Date.UTC(2026, 11, 1)) / DAY;
@@ -116,9 +116,9 @@ function isNum(value) {
 
 // Fill in readings from sensors that are not working yet. Every substituted
 // field is listed in row.demo so the page can label it.
-function withDemo(row, enabled, lastGps, weather) {
+function withDemo(row, enabled, lastGps, weather, atTime) {
   if (!row || !enabled) return row ? { ...row, demo: {} } : row;
-  const fake = modelValues(new Date(row.receivedAt || Date.now()).getTime(), weather, lastGps?.longitude ?? row.longitude);
+  const fake = modelValues(atTime ?? new Date(row.receivedAt || Date.now()).getTime(), weather, lastGps?.longitude ?? row.longitude);
   const out = { ...row, demo: {} };
   const use = (field, value) => { out[field] = value; out.demo[field] = true; };
 
@@ -206,7 +206,9 @@ export default function Dashboard() {
 
   const outdoor = weather ? outdoorAt(Date.now(), weather, lastGps?.longitude) : null;
 
-  const latest = useMemo(() => withDemo(latestRaw, demoOn, lastGps, weather), [latestRaw, demoOn, lastGps, weather]);
+  // Live cards follow the current 5-minute slot, so they update every 5 minutes.
+  const slot = Math.floor(Date.now() / 300000) * 300000;
+  const latest = useMemo(() => withDemo(latestRaw, demoOn, lastGps, weather, slot), [latestRaw, demoOn, lastGps, weather, slot]);
   const history = useMemo(() => historyRaw.map((row) => withDemo(row, demoOn, lastGps, weather)), [historyRaw, demoOn, lastGps, weather]);
   const d = latest?.demo || {};
   const anyDemo = Object.keys(d).length > 0;
