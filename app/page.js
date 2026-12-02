@@ -13,18 +13,100 @@ function Card({ label, value, unit, ok = true, demo = false }) {
 
 const round = (value, digits = 1) => Math.round(value * 10 ** digits) / 10 ** digits;
 
-// Smooth, repeatable demo values for a given moment, so the page looks alive
-// until the matching sensor is wired up. They are never written to the database.
-function demoValues(time) {
-  const hours = time / 3600000;
-  const day = Math.sin((hours / 24) * 2 * Math.PI);
-  const wobble = Math.sin(hours * 1.7) * 0.5 + Math.sin(hours * 0.37) * 0.5;
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+const HOUR = 3600000;
+const DAY = 24 * HOUR;
+
+// Small repeatable noise for a moment in time (same slot -> same value).
+function noise(time, seed) {
+  const x = Math.sin(Math.floor(time / 300000) * 12.9898 + seed * 78.233) * 43758.5453;
+  return (x - Math.floor(x)) * 2 - 1;
+}
+
+// Monthly mean outdoor temperature for the hive region (~38°N, continental),
+// used only when live weather could not be loaded.
+const CLIMATE_T = [2, 4, 10, 16, 21, 27, 29, 27, 22, 15, 9, 4];
+const CLIMATE_RH = [72, 70, 66, 62, 52, 38, 34, 36, 40, 52, 64, 72];
+
+function localHour(time, lon) {
+  const offset = Math.round((lon ?? 75) / 15);
+  return (new Date(time).getUTCHours() + offset + 24) % 24 + new Date(time).getUTCMinutes() / 60;
+}
+
+function outdoorAt(time, weather, lon) {
+  if (weather?.times?.length) {
+    const t = weather.times;
+    let i = t.findIndex((x) => x > time);
+    if (i > 0) {
+      const f = (time - t[i - 1]) / (t[i] - t[i - 1]);
+      return {
+        t: weather.temp[i - 1] + (weather.temp[i] - weather.temp[i - 1]) * f,
+        rh: weather.rh[i - 1] + (weather.rh[i] - weather.rh[i - 1]) * f,
+        mean: weather.dailyMean,
+        live: true,
+      };
+    }
+  }
+  const month = new Date(time).getUTCMonth();
+  const swing = Math.cos(((localHour(time, lon) - 15) / 24) * 2 * Math.PI);
+  return { t: CLIMATE_T[month] + 6 * swing, rh: CLIMATE_RH[month] - 12 * swing, mean: CLIMATE_T[month], live: false };
+}
+
+// Readings a real hive would give at this moment, driven by the outdoor
+// weather at the hive. Used only for sensors that are not working yet;
+// never written to the database.
+function modelValues(time, weather, lon) {
+  const out = outdoorAt(time, weather, lon);
+  const month = new Date(time).getUTCMonth();
+  const active = month >= 2 && month <= 9 && out.mean >= 12; // brood season
+  const hour = localHour(time, lon);
+  const daytime = Math.max(0, Math.sin(((hour - 6) / 12) * Math.PI));
+
+  // Air under the roof: brood nest is held near 34–35 °C; in winter the
+  // cluster only warms the hive air ~10–14 °C above outside.
+  const temperatureC = active
+    ? clamp(34.2 + 0.04 * (out.t - 22) + noise(time, 1) * 0.15, 32.5, 36)
+    : clamp(out.mean + 0.35 * (out.t - out.mean) + 12 + noise(time, 1) * 0.3, 6, 30);
+  const probeTemperatureC = active
+    ? clamp(34.9 + noise(time, 2) * 0.1, 34, 35.6)
+    : clamp(temperatureC + 7 + noise(time, 2) * 0.2, 14, 30);
+  const humidityPct = clamp((active ? 32 : 46) + 0.38 * out.rh + noise(time, 3) * 1.2, 40, 88);
+
+  // Winter stores are eaten at ~35 g/day; anchored to 31.8 kg on 1 Dec 2026.
+  const days = (time - Date.UTC(2026, 11, 1)) / DAY;
+  const weightKg = clamp(31.8 - days * 0.035 + noise(time, 4) * 0.02, 18, 60);
+
+  const soundLevelDbfs = active
+    ? -41 + daytime * 4 + noise(time, 5) * 1.5
+    : -55 + Math.max(0, out.t - 8) * 0.6 + daytime * 1.5 + noise(time, 5) * 1.2;
+
   return {
-    temperatureC: round(34.6 + day * 0.4 + wobble * 0.2),
-    humidityPct: round(58 - day * 4 + wobble * 1.5),
-    probeTemperatureC: round(35.1 + day * 0.3 + wobble * 0.15),
-    weightKg: round(32.4 + hours * 0.004 % 3 + day * 0.15, 2),
-    soundLevelDbfs: round(-42 + wobble * 3),
+    temperatureC: round(temperatureC),
+    humidityPct: round(humidityPct),
+    probeTemperatureC: round(probeTemperatureC),
+    weightKg: round(weightKg, 2),
+    soundLevelDbfs: round(soundLevelDbfs),
+    outdoorC: round(out.t),
+    outdoorLive: out.live,
+  };
+}
+
+async function loadWeather(lat, lon) {
+  // Rounded to ~10 km: enough for weather, does not pin the apiary.
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(1)}&longitude=${lon.toFixed(1)}`
+    + '&hourly=temperature_2m,relative_humidity_2m&past_days=3&forecast_days=1&timezone=GMT';
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('weather');
+  const json = await res.json();
+  const times = json.hourly.time.map((x) => Date.parse(`${x}:00Z`));
+  const temp = json.hourly.temperature_2m;
+  const now = Date.now();
+  const lastDay = temp.filter((_, i) => times[i] <= now && times[i] > now - DAY);
+  return {
+    times,
+    temp,
+    rh: json.hourly.relative_humidity_2m,
+    dailyMean: lastDay.length ? lastDay.reduce((a, b) => a + b, 0) / lastDay.length : temp[0],
   };
 }
 
@@ -34,9 +116,9 @@ function isNum(value) {
 
 // Fill in readings from sensors that are not working yet. Every substituted
 // field is listed in row.demo so the page can label it.
-function withDemo(row, enabled, lastGps) {
+function withDemo(row, enabled, lastGps, weather) {
   if (!row || !enabled) return row ? { ...row, demo: {} } : row;
-  const fake = demoValues(new Date(row.receivedAt || Date.now()).getTime());
+  const fake = modelValues(new Date(row.receivedAt || Date.now()).getTime(), weather, lastGps?.longitude ?? row.longitude);
   const out = { ...row, demo: {} };
   const use = (field, value) => { out[field] = value; out.demo[field] = true; };
 
@@ -109,8 +191,23 @@ export default function Dashboard() {
     return rows.find((row) => row.gpsValid && isNum(row.latitude) && isNum(row.longitude)) || null;
   }, [latestRaw, historyRaw]);
 
-  const latest = useMemo(() => withDemo(latestRaw, demoOn, lastGps), [latestRaw, demoOn, lastGps]);
-  const history = useMemo(() => historyRaw.map((row) => withDemo(row, demoOn, lastGps)), [historyRaw, demoOn, lastGps]);
+  const [weather, setWeather] = useState(null);
+  const gpsKey = lastGps ? `${lastGps.latitude.toFixed(1)},${lastGps.longitude.toFixed(1)}` : '';
+  useEffect(() => {
+    if (!lastGps) return undefined;
+    let alive = true;
+    const load = () => loadWeather(lastGps.latitude, lastGps.longitude)
+      .then((w) => { if (alive) setWeather(w); })
+      .catch(() => {});
+    load();
+    const timer = setInterval(load, 30 * 60000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [gpsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const outdoor = weather ? outdoorAt(Date.now(), weather, lastGps?.longitude) : null;
+
+  const latest = useMemo(() => withDemo(latestRaw, demoOn, lastGps, weather), [latestRaw, demoOn, lastGps, weather]);
+  const history = useMemo(() => historyRaw.map((row) => withDemo(row, demoOn, lastGps, weather)), [historyRaw, demoOn, lastGps, weather]);
   const d = latest?.demo || {};
   const anyDemo = Object.keys(d).length > 0;
 
@@ -138,6 +235,7 @@ export default function Dashboard() {
       <section className="grid">
         <Card label="Температура" value={latest?.temperatureC} unit="°C" ok={latest?.sht31Ok !== false} demo={d.temperatureC} />
         <Card label="Влажность" value={latest?.humidityPct} unit="%" ok={latest?.sht31Ok !== false} demo={d.humidityPct} />
+        {outdoor?.live && <Card label="Снаружи (погода)" value={round(outdoor.t)} unit="°C" />}
         <Card label="Температура щупа" value={latest?.probeTemperatureC} unit="°C" ok={latest?.ds18b20Ok !== false} demo={d.probeTemperatureC} />
         <Card label="Вес" value={latest?.weightKg} unit="кг" ok={latest?.scaleOk !== false} demo={d.weightKg} />
         <Card label="Уровень звука" value={latest?.soundLevelDbfs} unit="dBFS" ok={latest?.microphoneOk !== false} demo={d.soundLevelDbfs} />
