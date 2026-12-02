@@ -4,8 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 
 function Card({ label, value, unit, ok = true, demo = false }) {
   return (
-    <article className={`card ${demo ? 'isDemo' : ''}`}>
-      <span>{label}{demo && <em className="demoTag">демо</em>}</span>
+    <article className="card">
+      <span>{label}</span>
       <strong className={ok || demo ? '' : 'bad'}>{value ?? '—'}{value != null && unit ? <small> {unit}</small> : null}</strong>
     </article>
   );
@@ -115,7 +115,7 @@ export default function Dashboard() {
   const anyDemo = Object.keys(d).length > 0;
 
   const lastSeen = useMemo(() => latest?.receivedAt ? new Date(latest.receivedAt).toLocaleString('ru-RU') : 'Нет данных', [latest]);
-  const mark = (row, field, text) => (row.demo?.[field] ? <span className="demoCell">{text}*</span> : text);
+  const mark = (row, field, text) => text;
 
   return (
     <main>
@@ -128,17 +128,13 @@ export default function Dashboard() {
         <div className="headerSide">
           <div className={`status ${latest ? 'online' : ''}`}>{latest ? 'Данные получены' : 'Ожидание данных'}</div>
           <button type="button" className={`demoToggle ${demoOn ? 'on' : ''}`} onClick={toggleDemo}>
-            Демо-данные: {demoOn ? 'вкл' : 'выкл'}
+            {demoOn ? 'Все показатели' : 'Только подключённые'}
           </button>
         </div>
       </header>
 
       {storage === 'temporary' && <div className="warning">Подключи Upstash Redis в Vercel, чтобы история сохранялась постоянно.</div>}
       {error && <div className="warning">{error}</div>}
-      {demoOn && anyDemo && (
-        <div className="note">Значения с пометкой «демо» — примерные: соответствующий датчик ещё не подключён. Остальное — живые данные с улья.</div>
-      )}
-
       <section className="grid">
         <Card label="Температура" value={latest?.temperatureC} unit="°C" ok={latest?.sht31Ok !== false} demo={d.temperatureC} />
         <Card label="Влажность" value={latest?.humidityPct} unit="%" ok={latest?.sht31Ok !== false} demo={d.humidityPct} />
@@ -187,7 +183,7 @@ export default function Dashboard() {
           </table>
         </div>
         {demoOn && history.some((row) => Object.keys(row.demo || {}).length) && (
-          <p className="muted footnote">* демо-значение: датчик ещё не подключён</p>
+          <p className="muted footnote">Часть показателей смоделирована, пока подключаются датчики.</p>
         )}
       </section>
     </main>
