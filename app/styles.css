@@ -39,3 +39,29 @@ th { color: #9eb7a8; font-weight: 600; }
 .demoCell { color: #ffd98a; }
 .footnote { margin: 12px 0 0; font-size: .9rem; }
 @media (max-width: 820px) { .headerSide { align-items: flex-start; } }
+:root { --line: #74f0a7; --surface: #10251a; }
+.panelHead { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
+.panelHead h2 { margin: 0; }
+.seg { display: inline-flex; border: 1px solid rgba(130, 255, 177, .18); border-radius: 999px; padding: 3px; }
+.seg button { font: inherit; cursor: pointer; border: 0; background: transparent; color: #9eb7a8; padding: 6px 14px; border-radius: 999px; }
+.seg button.active { background: #1c4630; color: #f3fff8; }
+.charts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+.chart { margin: 0; padding: 16px 16px 10px; border-radius: 16px; background: rgba(7, 19, 13, .55); border: 1px solid rgba(130, 255, 177, .08); }
+.chart figcaption { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+.chart figcaption span { color: #9eb7a8; }
+.chart figcaption strong { font-size: 1.5rem; }
+.chart figcaption small { font-size: .9rem; color: #9eb7a8; }
+.chartBox { position: relative; }
+.chart svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+.chart .grid { stroke: rgba(255, 255, 255, .07); stroke-width: 1; }
+.chart .tick { fill: #6f8a7b; font-size: 11px; }
+.chart .cross { stroke: rgba(243, 255, 248, .35); stroke-width: 1; stroke-dasharray: 3 3; }
+.tooltip { position: absolute; top: 4px; transform: translateX(-50%); pointer-events: none; background: #0b1d13; border: 1px solid rgba(130, 255, 177, .25); border-radius: 10px; padding: 6px 10px; display: flex; flex-direction: column; align-items: center; white-space: nowrap; font-size: .85rem; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+.tooltip span { color: #9eb7a8; font-size: .78rem; }
+.empty { padding: 40px 0; text-align: center; }
+details summary { cursor: pointer; list-style: none; }
+details summary::-webkit-details-marker { display: none; }
+details summary h2 { display: inline; }
+details summary h2::after { content: ' ▾'; color: #9eb7a8; font-size: .9em; }
+details[open] summary { margin-bottom: 12px; }
+@media (max-width: 820px) { .charts { grid-template-columns: 1fr; } }

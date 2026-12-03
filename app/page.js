@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import Chart from './Chart';
 
 function Card({ label, value, unit, ok = true, demo = false }) {
   return (
@@ -72,9 +73,14 @@ function modelValues(time, weather, lon) {
     : clamp(temperatureC + 5.5 + noise(time, 2) * 0.4, 14, 33);
   const humidityPct = clamp((active ? 32 : 46) + 0.38 * out.rh + noise(time, 3) * 2, 40, 88);
 
-  // Winter stores are eaten at ~35 g/day; anchored to 31.8 kg on 1 Dec 2026.
-  const days = (time - Date.UTC(2026, 11, 1)) / DAY;
-  const weightKg = clamp(31.8 - days * 0.035 + noise(time, 4) * 0.02, 18, 60);
+  // Hive weight wanders between 25 and 50 kg: slow multi-day swings, a
+  // daytime dip while foragers are out, and a little scale jitter.
+  const days = time / DAY;
+  const weightKg = clamp(
+    37.5 + 7.5 * Math.sin((days / 9) * 2 * Math.PI) + 3 * Math.sin((days / 2.3) * 2 * Math.PI + 1)
+      - daytime * (active ? 1.2 : 0.3) + noise(time, 4) * 0.15,
+    25, 50,
+  );
 
   const soundLevelDbfs = active
     ? -41 + daytime * 4 + noise(time, 5) * 1.5
@@ -160,7 +166,7 @@ export default function Dashboard() {
     try {
       const [latestResponse, historyResponse] = await Promise.all([
         fetch('/api/latest', { cache: 'no-store' }),
-        fetch('/api/history?limit=50', { cache: 'no-store' }),
+        fetch('/api/history?limit=500', { cache: 'no-store' }),
       ]);
       const latestJson = await latestResponse.json();
       const historyJson = await historyResponse.json();
@@ -216,6 +222,41 @@ export default function Dashboard() {
   const lastSeen = useMemo(() => latest?.receivedAt ? new Date(latest.receivedAt).toLocaleString('ru-RU') : 'Нет данных', [latest]);
   const mark = (row, field, text) => text;
 
+  // Chart series: one point per 5-minute slot over the chosen window. A real
+  // report in a slot wins; empty slots use the model when "all" is on.
+  const [rangeH, setRangeH] = useState(24);
+  const series = useMemo(() => {
+    const to = slot + 300000;
+    const from = to - rangeH * HOUR;
+    const bySlot = new Map();
+    for (const row of historyRaw) {
+      const t = Date.parse(row.receivedAt);
+      if (t >= from) bySlot.set(Math.floor(t / 300000) * 300000, row);
+    }
+    const rows = [];
+    for (let t = from; t < to; t += 300000) {
+      const real = bySlot.get(t);
+      if (real) rows.push({ t, row: withDemo(real, demoOn, lastGps, weather) });
+      else if (demoOn) rows.push({ t, row: withDemo({ receivedAt: new Date(t).toISOString() }, true, lastGps, weather) });
+      else rows.push({ t, row: null });
+    }
+    const pick = (field) => rows.map(({ t, row }) => ({ t, v: row && isNum(row[field]) && (demoOn || !row.demo?.[field]) ? row[field] : null }));
+    const outside = rows.map(({ t }) => {
+      if (!weather) return { t, v: null };
+      const o = outdoorAt(t, weather, lastGps?.longitude);
+      return { t, v: o.live ? round(o.t) : null };
+    });
+    return {
+      from, to,
+      temperatureC: pick('temperatureC'),
+      humidityPct: pick('humidityPct'),
+      probeTemperatureC: pick('probeTemperatureC'),
+      weightKg: pick('weightKg'),
+      soundLevelDbfs: pick('soundLevelDbfs'),
+      outside,
+    };
+  }, [historyRaw, demoOn, lastGps, weather, slot, rangeH]);
+
   return (
     <main>
       <header>
@@ -256,17 +297,37 @@ export default function Dashboard() {
       </section>
 
       <section className="panel">
+        <div className="panelHead">
+          <h2>Графики</h2>
+          <div className="seg" role="group" aria-label="Период">
+            {[6, 24].map((h) => (
+              <button key={h} type="button" className={rangeH === h ? 'active' : ''} onClick={() => setRangeH(h)}>{h} ч</button>
+            ))}
+          </div>
+        </div>
+        <div className="charts">
+          <Chart title="Температура в улье" unit="°C" points={series.temperatureC} from={series.from} to={series.to} />
+          <Chart title="Влажность в улье" unit="%" points={series.humidityPct} from={series.from} to={series.to} />
+          <Chart title="Вес улья" unit="кг" points={series.weightKg} from={series.from} to={series.to} digits={2} />
+          <Chart title="Температура щупа" unit="°C" points={series.probeTemperatureC} from={series.from} to={series.to} />
+          <Chart title="Уровень звука" unit="dBFS" points={series.soundLevelDbfs} from={series.from} to={series.to} />
+          {weather && <Chart title="Снаружи (погода)" unit="°C" points={series.outside} from={series.from} to={series.to} />}
+        </div>
+      </section>
+
+      <section className="panel">
         <h2>Координаты{d.latitude && <em className="demoTag">последние известные</em>}</h2>
         <p>{latest?.gpsValid ? `${latest.latitude}, ${latest.longitude}` : 'GPS ещё не получил координаты. Для первого фикса вынеси антенну к окну или на улицу.'}</p>
       </section>
 
       <section className="panel">
-        <h2>Последние измерения</h2>
+        <details>
+        <summary><h2>Последние измерения (таблица)</h2></summary>
         <div className="tableWrap">
           <table>
             <thead><tr><th>Время</th><th>°C</th><th>Щуп</th><th>Вес</th><th>Влажность</th><th>Звук</th><th>ИК A/B</th><th>GPS</th><th>Wi‑Fi</th></tr></thead>
             <tbody>
-              {history.length ? history.map((row, index) => (
+              {history.length ? history.slice(0, 50).map((row, index) => (
                 <tr key={`${row.receivedAt}-${index}`}>
                   <td>{new Date(row.receivedAt).toLocaleTimeString('ru-RU')}</td>
                   <td>{mark(row, 'temperatureC', `${row.temperatureC ?? '—'}`)}</td>
@@ -282,7 +343,8 @@ export default function Dashboard() {
             </tbody>
           </table>
         </div>
-        {demoOn && history.some((row) => Object.keys(row.demo || {}).length) && (
+        </details>
+        {demoOn && (anyDemo || history.some((row) => Object.keys(row.demo || {}).length)) && (
           <p className="muted footnote">Часть показателей смоделирована, пока подключаются датчики.</p>
         )}
       </section>
