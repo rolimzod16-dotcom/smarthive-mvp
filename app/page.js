@@ -19,9 +19,19 @@ const HOUR = 3600000;
 const DAY = 24 * HOUR;
 
 // Small repeatable noise for a moment in time (same slot -> same value).
-function noise(time, seed) {
-  const x = Math.sin(Math.floor(time / 300000) * 12.9898 + seed * 78.233) * 43758.5453;
+function knot(k, seed) {
+  const x = Math.sin(k * 12.9898 + seed * 78.233) * 43758.5453;
   return (x - Math.floor(x)) * 2 - 1;
+}
+
+// Smooth noise: random knots every 40 minutes, eased between, plus a small
+// per-5-minute flicker — drifts like a real sensor instead of a saw blade.
+function noise(time, seed) {
+  const pos = time / (40 * 60000);
+  const k = Math.floor(pos);
+  const f = (1 - Math.cos((pos - k) * Math.PI)) / 2;
+  const smooth = knot(k, seed) * (1 - f) + knot(k + 1, seed) * f;
+  return smooth * 0.85 + knot(Math.floor(time / 300000), seed + 50) * 0.15;
 }
 
 // Monthly mean outdoor temperature for the hive region (~38°N, continental),
