@@ -203,7 +203,7 @@ export default function Dashboard() {
   }
 
   useEffect(() => {
-    setDemoOn(readDemoPref());
+
     try { if (localStorage.getItem('smarthive-place') === 'apiary') setPlace('apiary'); } catch {}
     refresh();
     const timer = setInterval(refresh, 10000);
@@ -299,9 +299,6 @@ export default function Dashboard() {
           <div className={`status ${latest ? 'online' : ''}`}>{latest ? 'Данные получены' : 'Ожидание данных'}</div>
           <button type="button" className="demoToggle" onClick={togglePlace} title="Где стоит улей">
             {place === 'indoor' ? 'Улей в помещении' : 'Улей на пасеке'}
-          </button>
-          <button type="button" className={`demoToggle ${demoOn ? 'on' : ''}`} onClick={toggleDemo}>
-            {demoOn ? 'Все показатели' : 'Только подключённые'}
           </button>
         </div>
       </header>
